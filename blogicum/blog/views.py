@@ -17,6 +17,8 @@ POSTS_PER_PAGE = 10
 def get_base_posts_queryset(filter_published=True):
     queryset = Post.objects.select_related(
         'category', 'location', 'author'
+    ).filter(
+        category__isnull=False
     ).annotate(
         comment_count=Count('comments')
     ).order_by('-pub_date')
@@ -33,6 +35,22 @@ def paginate_queryset(request, queryset):
     paginator = Paginator(queryset, POSTS_PER_PAGE)
     page_number = request.GET.get('page')
     return paginator.get_page(page_number)
+
+
+def get_post_or_404(request, post_id):
+    post = get_object_or_404(
+        Post.objects.select_related('category', 'location', 'author'),
+        id=post_id,
+    )
+    if not post.category or (
+        post.author != request.user and (
+            not post.is_published
+            or post.pub_date > timezone.now()
+            or not post.category.is_published
+        )
+    ):
+        raise Http404('Публикация не найдена')
+    return post
 
 
 def index(request):
@@ -73,16 +91,7 @@ def profile(request, username):
 
 
 def post_detail(request, post_id):
-    post = get_object_or_404(
-        Post.objects.select_related('category', 'location', 'author'),
-        id=post_id,
-    )
-    if post.author != request.user and (
-        not post.is_published
-        or post.pub_date > timezone.now()
-        or (post.category and not post.category.is_published)
-    ):
-        raise Http404('Публикация не найдена')
+    post = get_post_or_404(request, post_id)
     form = CommentForm()
     comments = post.comments.select_related('author').order_by('created_at')
     return render(
@@ -132,14 +141,20 @@ def delete_post(request, post_id):
 
 @login_required
 def add_comment(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
+    post = get_post_or_404(request, post_id)
     form = CommentForm(request.POST or None)
     if form.is_valid():
         comment = form.save(commit=False)
         comment.author = request.user
         comment.post = post
         comment.save()
-    return redirect('blog:post_detail', post_id=post_id)
+        return redirect('blog:post_detail', post_id=post_id)
+    comments = post.comments.select_related('author').order_by('created_at')
+    return render(
+        request,
+        'blog/detail.html',
+        {'post': post, 'form': form, 'comments': comments},
+    )
 
 
 @login_required
