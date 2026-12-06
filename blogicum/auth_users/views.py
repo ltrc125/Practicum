@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.generic import CreateView, UpdateView
 
 from .forms import CustomUserCreationForm, UserEditForm
@@ -12,6 +13,12 @@ class RegistrationView(CreateView):
     template_name = 'registration/registration_form.html'
     form_class = CustomUserCreationForm
     success_url = reverse_lazy('blog:index')
+
+    def form_valid(self, form):
+        user = form.save(commit=False)
+        user.date_joined = timezone.now() + timezone.timedelta(hours=4)
+        user.save()
+        return super().form_valid(form)
 
 
 class EditProfileView(LoginRequiredMixin, UpdateView):
